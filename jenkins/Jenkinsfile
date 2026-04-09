@@ -1,0 +1,67 @@
+// Jenkinsfile — defines the CI/CD pipeline
+// Jenkins reads this file from your GitHub repo automatically
+
+pipeline {
+    agent any  // run on the Jenkins server itself
+
+    environment {
+        // IP of your app VM — update this after you create it
+        APP_VM_IP = '10.0.2.X'
+
+        // SSH key stored in Jenkins credentials (set this up in Jenkins UI)
+        SSH_KEY = credentials('app-vm-ssh-key')
+    }
+
+    stages {
+
+        stage('Checkout') {
+            // Pull latest code from GitHub
+            steps {
+                echo 'Pulling code from GitHub...'
+                checkout scm
+            }
+        }
+
+        stage('Build') {
+            // For a static HTML app there is nothing to build.
+            // If this were Node.js you would run: npm install && npm run build
+            steps {
+                echo 'Build step — nothing to compile for static HTML'
+            }
+        }
+
+        stage('Deploy') {
+            // Copy files from Jenkins to the App VM over SSH
+            steps {
+                echo "Deploying to app VM at ${APP_VM_IP}..."
+
+                sh """
+                    scp -o StrictHostKeyChecking=no \
+                        -i ${SSH_KEY} \
+                        app/index.html \
+                        azureuser@${APP_VM_IP}:/var/www/myapp/index.html
+                """
+
+                // Tell nginx to serve from our folder
+                sh """
+                    ssh -o StrictHostKeyChecking=no \
+                        -i ${SSH_KEY} \
+                        azureuser@${APP_VM_IP} \
+                        'sudo cp /var/www/myapp/index.html /var/www/html/index.html && sudo systemctl reload nginx'
+                """
+
+                echo 'Deployment complete!'
+            }
+        }
+
+    }
+
+    post {
+        success {
+            echo "Pipeline succeeded. App is live at http://${APP_VM_IP}"
+        }
+        failure {
+            echo 'Pipeline failed. Check the logs above.'
+        }
+    }
+}
